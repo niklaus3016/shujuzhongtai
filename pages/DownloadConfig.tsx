@@ -8,12 +8,14 @@ interface DownloadConfigProps {
 
 interface DownloadConfigData {
   downloadUrl: string;
+  betaDownloadUrl: string | null;
 }
 
 const DownloadConfig: React.FC<DownloadConfigProps> = ({ onBack }) => {
   const [downloadUrl, setDownloadUrl] = useState('');
+  const [betaDownloadUrl, setBetaDownloadUrl] = useState('');
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'stable' | 'beta' | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const fetchConfig = async () => {
@@ -23,32 +25,43 @@ const DownloadConfig: React.FC<DownloadConfigProps> = ({ onBack }) => {
         method: 'GET'
       });
       setDownloadUrl(response.downloadUrl || '');
+      setBetaDownloadUrl(response.betaDownloadUrl || '');
     } catch (error) {
       console.error('获取下载配置失败:', error);
-      setMessage({ type: 'error', text: '获取配置失败，请稍后重试' });
+      setMessage({ type: 'error', text: error instanceof Error ? error.message : '获取配置失败，请稍后重试' });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSave = async () => {
-    if (!downloadUrl.trim()) {
-      setMessage({ type: 'error', text: '请输入下载链接' });
+  const handleSave = async (version: 'stable' | 'beta') => {
+    const isStable = version === 'stable';
+    const url = (isStable ? downloadUrl : betaDownloadUrl).trim();
+    if (isStable && !url) {
+      setMessage({ type: 'error', text: '请输入正式版下载链接' });
       return;
     }
 
-    setSaving(true);
+    setSaving(version);
+    setMessage(null);
     try {
-      await request('/download/admin/download-config', {
+      const response: DownloadConfigData = await request('/download/admin/download-config', {
         method: 'PUT',
-        body: JSON.stringify({ downloadUrl: downloadUrl.trim() })
+        body: JSON.stringify(isStable
+          ? { downloadUrl: url }
+          : { betaDownloadUrl: url || null })
       });
-      setMessage({ type: 'success', text: '配置更新成功' });
+      if (isStable) {
+        setDownloadUrl(response.downloadUrl || '');
+      } else {
+        setBetaDownloadUrl(response.betaDownloadUrl || '');
+      }
+      setMessage({ type: 'success', text: `${isStable ? '正式版' : '内测版'}配置更新成功` });
     } catch (error) {
-      console.error('更新下载配置失败:', error);
-      setMessage({ type: 'error', text: '更新失败，请稍后重试' });
+      console.error(`更新${isStable ? '正式版' : '内测版'}下载配置失败:`, error);
+      setMessage({ type: 'error', text: error instanceof Error ? error.message : '更新失败，请稍后重试' });
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   };
 
@@ -99,7 +112,7 @@ const DownloadConfig: React.FC<DownloadConfigProps> = ({ onBack }) => {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                蓝奏云下载链接
+                正式版下载链接 <span className="text-red-500">*</span>
               </label>
               <input
                 type="url"
@@ -108,35 +121,74 @@ const DownloadConfig: React.FC<DownloadConfigProps> = ({ onBack }) => {
                   setDownloadUrl(e.target.value);
                   setMessage(null);
                 }}
-                placeholder="请输入蓝奏云下载链接..."
+                placeholder="请输入正式版下载链接"
                 className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/50 focus:border-[#1E40AF] text-sm"
               />
               <p className="text-xs text-gray-400 mt-2">
-                请输入有效的蓝奏云链接，用户将通过此链接下载应用
+                必填，用户将通过此链接下载正式版应用
               </p>
+              <button
+                onClick={() => handleSave('stable')}
+                disabled={saving !== null}
+                className={`w-full mt-4 py-3 rounded-xl font-bold text-sm flex items-center justify-center space-x-2 ${
+                  saving !== null
+                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    : 'bg-[#1E40AF] text-white hover:bg-[#1E40AF]/90 active:scale-[0.98] transition-all'
+                }`}
+              >
+                {saving === 'stable' ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                    <span>保存中...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={16} />
+                    <span>保存正式版配置</span>
+                  </>
+                )}
+              </button>
             </div>
 
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className={`w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center space-x-2 ${
-                saving
-                  ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                  : 'bg-[#1E40AF] text-white hover:bg-[#1E40AF]/90 active:scale-[0.98] transition-all'
-              }`}
-            >
-              {saving ? (
-                <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
-                  <span>保存中...</span>
-                </>
-              ) : (
-                <>
-                  <Save size={16} />
-                  <span>保存配置</span>
-                </>
-              )}
-            </button>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                内测版下载链接 <span className="text-gray-400 font-normal">（选填）</span>
+              </label>
+              <input
+                type="url"
+                value={betaDownloadUrl}
+                onChange={(e) => {
+                  setBetaDownloadUrl(e.target.value);
+                  setMessage(null);
+                }}
+                placeholder="请输入内测版下载链接，留空则清空配置"
+                className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/50 focus:border-[#1E40AF] text-sm"
+              />
+              <p className="text-xs text-gray-400 mt-2">
+                未配置时前台“下载（内测版）”按钮将置灰，留空保存可清空内测版地址
+              </p>
+              <button
+                onClick={() => handleSave('beta')}
+                disabled={saving !== null}
+                className={`w-full mt-4 py-3 rounded-xl font-bold text-sm flex items-center justify-center space-x-2 ${
+                  saving !== null
+                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    : 'bg-[#1E40AF] text-white hover:bg-[#1E40AF]/90 active:scale-[0.98] transition-all'
+                }`}
+              >
+                {saving === 'beta' ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                    <span>保存中...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={16} />
+                    <span>保存内测版配置</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
       </div>

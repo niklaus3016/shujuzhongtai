@@ -221,6 +221,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
     icon: any; color: string; bg: string;
     /** [标记] 后端暂未返回字段、前端先做 UI 占位的卡；接口上线后读真实字段时 grep `_placeholder` 快速找到位置 */
     _placeholder?: true;
+    /** 百度渠道拆分数据（超管新接口返回），仅对有渠道拆分意义的卡填充 */
+    baiduValue?: string;
+    baiduGrowth?: string;
+    baiduIsUp?: boolean;
+    baiduSubValue?: string;
   };
   const _fmtY = (v:number) => `¥${(Number.isFinite(v) ? v : 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
   const _fmtC = (v:number) => (Number.isFinite(v) ? Math.round(v) : 0).toLocaleString();
@@ -260,6 +265,16 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
     const dividendTotal      = n('dividendTotal');      // 分红金额总计（后端公式=用户分成×0.25 − 管理分成）
     const newUserCount       = n('newUserCount');       // 新增用户（窗口内 createdAt 落在 [起始,结束) 的员工数）
 
+    // ===== 百度渠道拆分（后端新增 7 字段）=====
+    // 后端未部署时这些 key 不存在，n() 默认返回 0，前端仍然显示百度行（值为 0）
+    const baiduBusinessRevenue   = n('baiduBusinessRevenue');
+    const baiduImpressions       = n('baiduImpressions');
+    const baiduAvgEcpm           = n('baiduAvgEcpm');
+    const baiduAvgEcpmGrowth     = n('baiduAvgEcpmGrowth');
+    const baiduPlatformProfit    = n('baiduPlatformProfit');
+    const baiduPlatformProfitRate = n('baiduPlatformProfitRate');
+    const baiduPlatformProfitRateGrowth = n('baiduPlatformProfitRateGrowth');
+
     // 用户分成占业务收入的真实比例（不是写死 100%）
     const userSharePct = businessRevenue > 0
       ? (userShareCommission / businessRevenue * 100).toFixed(2) + '%'
@@ -281,6 +296,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
         growth: showGrowth ? g('platformProfitGrowth') : '',
         isUp:   Number(d.platformProfitGrowth) > 0,
         icon: BarChart3, color: 'text-indigo-600', bg: 'bg-indigo-50',
+        baiduValue: _fmtY(baiduPlatformProfit),
       },
       {
         title: `${prefix}毛利率`,
@@ -288,6 +304,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
         growth: showGrowth ? g('platformProfitRateGrowth') : '',
         isUp:   Number(d.platformProfitRateGrowth) > 0,
         icon: Percent, color: 'text-pink-600', bg: 'bg-pink-50',
+        baiduValue: `${baiduPlatformProfitRate.toFixed(2)}%`,
       },
       // -------- 行 2 --------
       {
@@ -296,6 +313,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
         growth: showGrowth ? g('businessRevenueGrowth') : '',
         isUp:   Number(d.businessRevenueGrowth) > 0,
         icon: Wallet, color: 'text-green-600', bg: 'bg-green-50',
+        baiduValue: _fmtY(baiduBusinessRevenue),
       },
       {
         title: '用户分成金额',
@@ -329,6 +347,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
         growth: showGrowth ? g('impressionsGrowth') : '',
         isUp:   Number(d.impressionsGrowth) > 0,
         icon: Eye, color: 'text-blue-600', bg: 'bg-blue-50',
+        baiduValue: _fmtC(baiduImpressions),
       },
       {
         title: `${prefix}平均 eCPM`,
@@ -336,6 +355,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
         growth: showGrowth ? g('ecpmAvgGrowth') : '',
         isUp:   Number(d.ecpmAvgGrowth) > 0,
         icon: Zap, color: 'text-yellow-600', bg: 'bg-yellow-50',
+        baiduValue: baiduAvgEcpm.toFixed(2),
       },
       // -------- 行 5 --------
       {
@@ -1297,16 +1317,16 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
                       )}
                     </div>
                     <div className="text-gray-500 text-[10px] font-medium mb-1 uppercase tracking-wider">{kpi.title}</div>
-                    <div className={`text-lg font-bold leading-none ${
+                    <div className={`text-lg font-bold leading-none flex items-baseline flex-nowrap min-w-0 ${
                         kpi.title.includes('eCPM') 
-                            ? (rawValue >= 150 ? 'text-[#10B981]' : 'text-[#EF4444]') 
+                            ? (rawValue > 120 ? 'text-[#10B981]' : rawValue >= 60 ? 'text-[#F59E0B]' : 'text-[#EF4444]')
                             : 'text-gray-900'
                     }`}>
-                        {kpi.value}
+                        <span className="min-w-0 flex-initial">{kpi.value}</span>
                         {kpi.subValue && !(
                           isAdminManager && ['用户分成金额', '管理分成总计', '分红金额总计'].includes(kpi.title)
                         ) && (
-                          <span className={`ml-1.5 text-[10px] font-bold ${
+                          <span className={`flex-shrink-0 text-[10px] font-bold ${
                             kpi.title === '广告总点击' 
                               ? (parseFloat(kpi.subValue) >= 70 ? 'text-[#10B981]' : 'text-[#EF4444]')
                               : kpi.title === '用户分成金额'
@@ -1316,6 +1336,23 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
                                   : (parseFloat(kpi.subValue) > 50 ? 'text-[#EF4444]' : 'text-[#10B981]')
                           }`}>
                             ({kpi.subValue})
+                          </span>
+                        )}
+                        {/* 百度渠道拆分 —— 直接跟在主数字后面，强制同一行 */}
+                        {kpi.baiduValue && (
+                          <span className="flex-shrink-0 inline-flex items-center gap-x-1 ml-1.5 text-xs font-bold">
+                            <span className="text-[9px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded leading-none">百度</span>
+                            <span className={`${
+                              kpi.title.includes('eCPM')
+                                ? (parseFloat(kpi.baiduValue) > 120 ? 'text-[#10B981]' : parseFloat(kpi.baiduValue) >= 60 ? 'text-[#F59E0B]' : 'text-[#EF4444]')
+                                : 'text-gray-500'
+                            }`}>{kpi.baiduValue}</span>
+                            {kpi.baiduGrowth && (
+                              <span className={`inline-flex items-center ${kpi.baiduIsUp ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+                                {kpi.baiduIsUp ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
+                                {kpi.baiduGrowth}
+                              </span>
+                            )}
                           </span>
                         )}
                     </div>
@@ -1550,7 +1587,10 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
                                     ) : (
                                         <>
                                             <div className="flex items-center justify-end space-x-1">
-                                                <span className={`text-[11px] font-black ${(user.watched > 0 ? ((user.earnings * 1000) / user.watched) >= 100 : false) ? 'text-green-600' : 'text-red-500'}`}>
+                                                <span className={`text-[11px] font-black ${(() => {
+                                                    const _avg = user.watched > 0 ? ((user.earnings * 1000) / user.watched) : 0;
+                                                    return _avg > 60 ? 'text-[#10B981]' : _avg >= 30 ? 'text-[#F59E0B]' : 'text-[#EF4444]';
+                                                })()}`}>
                                                     {(user.watched > 0 ? ((user.earnings * 1000) / user.watched) : 0).toFixed(2)}
                                                 </span>
                                                 <span className="text-[9px] text-gray-400 font-bold uppercase tracking-tighter">平均金币</span>
@@ -1580,7 +1620,10 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectUser, onViewAllUsers, tim
                             <div className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border ml-auto ${sortBy === 'agc' ? 'bg-blue-600 border-blue-600 shadow-md' : 'bg-blue-50 border-blue-200 shadow-sm'}`}>
                                 <Zap size={12} className={sortBy === 'agc' ? 'text-white' : 'text-orange-500'} />
                                 <span className={`text-[9px] font-medium uppercase tracking-tighter ${sortBy === 'agc' ? 'text-white/80' : 'text-gray-400'}`}>平均金币:</span>
-                                <span className={`text-[10px] font-black ${sortBy === 'agc' ? 'text-white' : (user.watched > 0 ? ((user.earnings * 1000) / user.watched) >= 100 : false) ? 'text-green-600' : 'text-red-500'}`}>
+                                <span className={`text-[10px] font-black ${sortBy === 'agc' ? 'text-white' : (() => {
+                                    const _avg = user.watched > 0 ? ((user.earnings * 1000) / user.watched) : 0;
+                                    return _avg > 60 ? 'text-[#10B981]' : _avg >= 30 ? 'text-[#F59E0B]' : 'text-[#EF4444]';
+                                })()}`}>
                                     {(user.watched > 0 ? ((user.earnings * 1000) / user.watched) : 0).toFixed(2)}
                                 </span>
                             </div>

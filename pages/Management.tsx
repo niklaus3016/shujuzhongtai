@@ -20,11 +20,12 @@ import GroupLeaderLevelConfigManagement from './GroupLeaderLevelConfigManagement
 import ECPMChangeRecord from './ECPMChangeRecord';
 import DownloadConfig from './DownloadConfig';
 import DailyGuarantee from './DailyGuarantee';
+import NovemberCampaign from './NovemberCampaign';
 
 interface ManagementProps {}
 
 const Management: React.FC<ManagementProps> = () => {
-  const [activePage, setActivePage] = useState<'main' | 'account' | 'target' | 'withdrawal' | 'deduction-history' | 'commission' | 'red-packet' | 'device-limit' | 'lottery' | 'verification' | 'gold-adjustment' | 'gold-adjustment-today' | 'daily-guarantee' | 'welfare-lottery' | 'welfare-withdraw' | 'level-config' | 'ecpm-record' | 'download-config'>('main');
+  const [activePage, setActivePage] = useState<'main' | 'account' | 'target' | 'withdrawal' | 'deduction-history' | 'commission' | 'red-packet' | 'device-limit' | 'lottery' | 'verification' | 'gold-adjustment' | 'gold-adjustment-today' | 'daily-guarantee' | 'november-campaign' | 'welfare-lottery' | 'welfare-withdraw' | 'level-config' | 'ecpm-record' | 'download-config'>('main');
   const [withdrawEnabled, setWithdrawEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showDeductionModal, setShowDeductionModal] = useState(false);
@@ -41,6 +42,12 @@ const Management: React.FC<ManagementProps> = () => {
   const [commissionLoading, setCommissionLoading] = useState(false);
   const [tempRate, setTempRate] = useState<string>('50');
   const [showSuccess, setShowSuccess] = useState(false);
+
+  // csj（穿山甲）分成比例：独立配置，默认 0.2
+  const [csjCommissionRate, setCsjCommissionRate] = useState(0.2);
+  const [csjCommissionLoading, setCsjCommissionLoading] = useState(false);
+  const [tempCsjRate, setTempCsjRate] = useState<string>('20');
+  const [showCsjSuccess, setShowCsjSuccess] = useState(false);
 
   useEffect(() => {
     if (activePage === 'deduction-history') {
@@ -78,6 +85,7 @@ const Management: React.FC<ManagementProps> = () => {
     fetchPendingWithdrawals();
     fetchWelfarePendingWithdrawals();
     fetchCommissionRate();
+    fetchCsjCommissionRate();
   }, []);
 
   const fetchPendingWithdrawals = async () => {
@@ -237,6 +245,55 @@ const Management: React.FC<ManagementProps> = () => {
     }
   };
 
+  const fetchCsjCommissionRate = async () => {
+    try {
+      const token = localStorage.getItem('admin_token');
+      const response = await fetch('https://wfqmaepvjkdd.sealoshzh.site/api/settings/csj-commission-rate', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const result = await response.json();
+      if (result.success) {
+        const rate = typeof result.rate === 'number' ? result.rate : 0.2;
+        setCsjCommissionRate(rate);
+        setTempCsjRate(Number((rate * 100).toFixed(4)).toString());
+      }
+    } catch (error) {
+      console.error('Error fetching csj commission rate:', error);
+    }
+  };
+
+  const updateCsjCommissionRate = async (newRate: number) => {
+    setCsjCommissionLoading(true);
+    try {
+      const token = localStorage.getItem('admin_token');
+      const response = await fetch('https://wfqmaepvjkdd.sealoshzh.site/api/settings/csj-commission-rate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ rate: newRate })
+      });
+      const result = await response.json();
+      if (result.success) {
+        setCsjCommissionRate(newRate);
+        setTempCsjRate(Number((newRate * 100).toFixed(4)).toString());
+        return true;
+      } else {
+        throw new Error(result.message || '设置失败');
+      }
+    } catch (error) {
+      console.error('Error updating csj commission rate:', error);
+      throw error;
+    } finally {
+      setCsjCommissionLoading(false);
+    }
+  };
+
   const updateCommissionRate = async (newRate: number) => {
     setCommissionLoading(true);
     try {
@@ -290,8 +347,9 @@ const Management: React.FC<ManagementProps> = () => {
   useEffect(() => {
     if (activePage === 'commission') {
       setTempRate(Number((commissionRate * 100).toFixed(4)).toString());
+      setTempCsjRate(Number((csjCommissionRate * 100).toFixed(4)).toString());
     }
-  }, [activePage, commissionRate]);
+  }, [activePage, commissionRate, csjCommissionRate]);
 
   if (activePage === 'account') {
     return <AccountManagement onBack={() => setActivePage('main')} />;
@@ -483,8 +541,14 @@ const Management: React.FC<ManagementProps> = () => {
         </header>
 
         <div className="p-4 space-y-4">
+          {/* 通用分成比例（其他平台） */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-            <h2 className="text-lg font-bold text-gray-900 mb-6">分成比例设置</h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-900">通用分成比例</h2>
+              <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-blue-100 text-[#1E40AF]">
+                百度 / 快手 / 优量汇 等
+              </span>
+            </div>
             
             <div className="space-y-6">
               <div>
@@ -504,7 +568,7 @@ const Management: React.FC<ManagementProps> = () => {
                   <div className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm font-bold">%</div>
                 </div>
                 <p className="text-xs text-gray-500 mt-2">
-                  分成比例决定了用户观看视频获得的金币比例，计算公式：
+                  影响百度/快手/优量汇等平台的广告分成，计算公式：
                   <br />
                   <span className="font-medium">用户获得金币 = 视频ECPM × 分成比例</span>
                 </p>
@@ -535,17 +599,97 @@ const Management: React.FC<ManagementProps> = () => {
               )}
             </div>
           </div>
+
+          {/* csj 分成比例（穿山甲） */}
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-900">csj 分成比例</h2>
+              <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-orange-100 text-orange-600">
+                穿山甲专用
+              </span>
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">
+                  当前 csj 分成比例
+                  <span className="ml-2 text-[10px] text-gray-400 font-normal">（默认 20%）</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    value={tempCsjRate}
+                    onChange={(e) => setTempCsjRate(e.target.value)}
+                    placeholder="例如：20"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    disabled={csjCommissionLoading}
+                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  />
+                  <div className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm font-bold">%</div>
+                </div>
+                <p className="text-xs text-gray-500 mt-2">
+                  仅影响穿山甲平台（slotId 以 10 开头 / platform=csj 的流量），与上方通用分成互不影响。
+                  <br />
+                  <span className="font-medium">立即生效，历史数据不追溯</span>
+                </p>
+              </div>
+
+              <div className="flex space-x-3">
+                <button
+                  onClick={() => setTempCsjRate(Number((csjCommissionRate * 100).toFixed(4)).toString())}
+                  disabled={csjCommissionLoading}
+                  className={`flex-1 py-3 text-sm font-bold rounded-xl transition-all ${csjCommissionLoading ? 'bg-gray-100 text-gray-300 cursor-not-allowed' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
+                >
+                  取消
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!tempCsjRate || tempCsjRate.trim() === '') {
+                      alert('请输入分成比例');
+                      return;
+                    }
+                    const rate = parseFloat(tempCsjRate);
+                    if (isNaN(rate) || rate < 0 || rate > 100) {
+                      alert('请输入有效的分成比例（0-100）');
+                      return;
+                    }
+                    try {
+                      await updateCsjCommissionRate(rate / 100);
+                      setShowCsjSuccess(true);
+                      setTimeout(() => setShowCsjSuccess(false), 2000);
+                    } catch (error) {
+                      const errorMessage = error instanceof Error ? error.message : '设置失败，请稍后重试';
+                      alert('设置失败：' + errorMessage);
+                    }
+                  }}
+                  disabled={csjCommissionLoading}
+                  className={`flex-1 py-3 text-sm font-bold rounded-xl transition-all ${csjCommissionLoading ? 'bg-orange-100 text-orange-300 cursor-not-allowed' : 'bg-orange-500 text-white hover:bg-orange-600'}`}
+                >
+                  {csjCommissionLoading ? '保存中...' : '保存设置'}
+                </button>
+              </div>
+
+              {showCsjSuccess && (
+                <div className="mt-4 p-3 bg-green-50 text-green-600 text-sm font-medium rounded-xl flex items-center space-x-2">
+                  <Check size={16} />
+                  <span>csj 分成比例保存成功！</span>
+                </div>
+              )}
+            </div>
+          </div>
           
           <div className="bg-blue-50 rounded-2xl p-4 border border-blue-100">
             <h3 className="text-sm font-bold text-blue-800 mb-2 flex items-center space-x-2">
               <Info size={16} />
-              <span>使用说明</span>
+              <span>分成规则说明</span>
             </h3>
             <ul className="text-xs text-blue-600 space-y-2">
-              <li>• 分成比例范围：0-100%</li>
-              <li>• 默认值：50%</li>
-              <li>• 设置后立即生效，影响后续的金币发放</li>
-              <li>• 建议根据平台运营策略合理设置</li>
+              <li>• <span className="font-bold text-[#1E40AF]">通用分成</span>：影响百度、快手、优量汇等平台，默认 50%</li>
+              <li>• <span className="font-bold text-orange-500">csj 分成</span>：仅影响穿山甲（platform=csj 或 slotId 以 10 开头），默认 20%</li>
+              <li>• 两套比例互不影响，历史数据不会变更</li>
+              <li>• 设置后立即生效，不用重启服务</li>
             </ul>
           </div>
         </div>
@@ -575,6 +719,10 @@ const Management: React.FC<ManagementProps> = () => {
 
   if (activePage === 'daily-guarantee') {
     return <DailyGuarantee onBack={() => setActivePage('main')} />;
+  }
+
+  if (activePage === 'november-campaign') {
+    return <NovemberCampaign onBack={() => setActivePage('main')} />;
   }
 
   if (activePage === 'gold-adjustment') {
@@ -657,6 +805,15 @@ const Management: React.FC<ManagementProps> = () => {
       description: '管理奖品概率和提现申请',
       color: 'text-pink-500',
       bg: 'bg-pink-50'
+    },
+    {
+      id: 'november-campaign',
+      icon: UserPlus,
+      title: '拉新活动管理',
+      description: '管理11月拉新裂变活动邀请人数',
+      color: 'text-rose-500',
+      bg: 'bg-rose-50',
+      superadminOnly: true
     },
     {
       id: 'daily-guarantee',
@@ -808,6 +965,8 @@ const Management: React.FC<ManagementProps> = () => {
                   setActivePage('verification');
                 } else if (item.id === 'daily-guarantee') {
                   setActivePage('daily-guarantee');
+                } else if (item.id === 'november-campaign') {
+                  setActivePage('november-campaign');
                 } else if (item.id === 'gold-adjustment') {
                   setActivePage('gold-adjustment');
                 } else if (item.id === 'gold-adjustment-today') {
